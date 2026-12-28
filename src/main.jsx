@@ -1,9 +1,11 @@
 import {useEffect, useRef, useState} from 'react';
 import {createRoot} from 'react-dom/client';
-import {Eye, Link2, NotebookPen, Pencil} from 'lucide-react';
+import {TextMorph} from 'torph/react';
+import {Check, Eye, Link2, Lock, LockOpen, NotebookPen, Pencil} from 'lucide-react';
 import {AppShell} from '@astryxdesign/core/AppShell';
 import {Banner} from '@astryxdesign/core/Banner';
 import {Button} from '@astryxdesign/core/Button';
+import {EmptyState} from '@astryxdesign/core/EmptyState';
 import {useMediaQuery} from '@astryxdesign/core/hooks';
 import {InternationalizationProvider} from '@astryxdesign/core/i18n';
 import {LayerProvider} from '@astryxdesign/core/Layer';
@@ -14,11 +16,32 @@ import {TextArea} from '@astryxdesign/core/TextArea';
 import {Theme} from '@astryxdesign/core/theme';
 import {useToast} from '@astryxdesign/core/Toast';
 import {TopNav, TopNavHeading} from '@astryxdesign/core/TopNav';
+import {VisuallyHidden} from '@astryxdesign/core/VisuallyHidden';
 import {neutralTheme} from '@astryxdesign/theme-neutral/built';
 import {decode, encode} from './codec.js';
+import {callServer} from './server.js';
+import {Settings} from './Settings.jsx';
+import {Unlock} from './Unlock.jsx';
 import './style.css';
 
 const LONG_LINK = 2000;
+const COPIED_TIME = 2000;
+const SAVE_DELAY = 400; // Safari blocca più di 100 replaceState ogni 30 secondi
+
+const PROBLEMS = {
+  broken: {
+    title: "Qui non c'è nessuna nota",
+    description: "Il link non è valido, forse è stato tagliato. Fattelo rimandare intero da chi te l'ha mandato.",
+  },
+  expired: {
+    title: 'Questa nota è scaduta',
+    description: "Chiedi un nuovo link a chi te l'ha mandata.",
+  },
+  offline: {
+    title: 'Non riesco ad aprire la nota',
+    description: 'Il link è a posto, ma il server non risponde. Controlla la connessione e riprova.',
+  },
+};
 
 const linkFor = hash => location.href.split('#')[0] + (hash && `#${hash}`);
 
@@ -29,33 +52,64 @@ function onLinkClick(href) {
   return false;
 }
 
+// Data, ora e fuso sono quelli del browser di chi guarda.
+const formatExpiry = expires =>
+  new Date(expires).toLocaleString('it', {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    timeZoneName: 'short',
+  });
+
+const LINK_ERRORS = {
+  expired: 'La scadenza è già passata, scegline una nuova.',
+  large: 'La nota è troppo lunga per stare in un link.',
+  offline: 'Il server non risponde. Le ultime modifiche non sono nel link.',
+};
+
 function App() {
   const [text, setText] = useState('');
   const [link, setLink] = useState(location.href);
   const [mode, setMode] = useState('write');
-  const [isBroken, setIsBroken] = useState(false);
+  const [expires, setExpires] = useState();
+  const [password, setPassword] = useState('');
+  const [locked, setLocked] = useState(null); // nota che aspetta la password
+  const [problem, setProblem] = useState(null); // 'broken' | 'expired' | 'offline'
+  const [linkError, setLinkError] = useState(null); // una chiave di LINK_ERRORS
+  const [isSaving, setIsSaving] = useState(false); // il link è ancora quello vecchio
+  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isReady, setIsReady] = useState(false);
   const version = useRef(0); // scarta i risultati asincroni superati
-  const urlTimer = useRef();
+  const [isCopied, setIsCopied] = useState(false);
+  const saveTimer = useRef();
+  const copiedTimer = useRef();
   const toast = useToast();
   const isNarrow = useMediaQuery('(max-width: 480px)');
 
   useEffect(() => {
     async function open() {
       const current = ++version.current;
-      clearTimeout(urlTimer.current);
-      let note = '';
-      let broken = false;
+      clearTimeout(saveTimer.current);
+      let note = {text: ''};
+      let failure = null;
       try {
-        note = await decode(location.hash.slice(1));
-      } catch {
-        broken = true;
+        note = await decode(location.hash.slice(1), callServer);
+      } catch (error) {
+        failure = error.reason ?? 'broken';
       }
       if (current !== version.current) return;
-      setText(note);
+      setText(note.text ?? '');
+      setPassword('');
+      setLocked(note.locked ?? null);
+      setIsSaving(false);
+      setExpires(note.expires);
       setLink(location.href);
-      setIsBroken(broken);
-      setMode(note ? 'preview' : 'write');
+      setProblem(failure);
+      setLinkError(null);
+      setIsSettingsOpen(false);
+      setMode(note.text ? 'preview' : 'write');
       setIsReady(true);
     }
     open();
@@ -63,22 +117,47 @@ function App() {
     return () => removeEventListener('hashchange', open);
   }, []);
 
-  async function edit(value) {
+  function edit(change) {
     const current = ++version.current;
-    setText(value);
-    setIsBroken(false);
-    const next = linkFor(await encode(value));
-    if (current !== version.current) return;
-    setLink(next);
-    // Safari blocca più di 100 replaceState ogni 30 secondi
-    clearTimeout(urlTimer.current);
-    urlTimer.current = setTimeout(() => history.replaceState(null, '', next), 400);
+    const note = {text, expires, password, ...change};
+    setText(note.text);
+    setExpires(note.expires);
+    setPassword(note.password);
+    setLinkError(null);
+    setIsSaving(true);
+    setIsCopied(false);
+    clearTimeout(saveTimer.current);
+    saveTimer.current = setTimeout(async () => {
+      try {
+        const next = linkFor(await encode(note.text, callServer, note));
+        if (current !== version.current) return;
+        setLink(next);
+        setIsSaving(false);
+        history.replaceState(null, '', next);
+      } catch (error) {
+        if (current === version.current) setLinkError(error.reason in LINK_ERRORS ? error.reason : 'offline');
+      }
+    }, SAVE_DELAY);
   }
+
+  function showUnlocked(value, usedPassword) {
+    setText(value);
+    setPassword(usedPassword);
+    setLocked(null);
+    setMode('preview');
+  }
+
+  const protection = [expires && `Scade il ${formatExpiry(expires)}`, password && 'protetta da password']
+    .filter(Boolean)
+    .join(', ')
+    .replace(/^p/, 'P');
 
   async function copy() {
     try {
       await navigator.clipboard.writeText(link);
-      toast({body: 'Link copiato'});
+      setIsCopied(true);
+      clearTimeout(copiedTimer.current);
+      copiedTimer.current = setTimeout(() => setIsCopied(false), COPIED_TIME);
     } catch {
       toast({type: 'error', body: 'Copia non riuscita, usa il link nella barra degli indirizzi'});
     }
@@ -92,7 +171,7 @@ function App() {
       mobileNav={false}
       banner={
         link.length > LONG_LINK &&
-        !isBroken && (
+        !problem && (
           <Banner
             status="warning"
             container="section"
@@ -105,7 +184,7 @@ function App() {
         <TopNav
           label="Barra principale"
           heading={<TopNavHeading logo={<NotebookPen size={22} aria-hidden />} logoLabel="stateless-md" />}
-          centerContent={
+          centerContent={!problem && !locked && (
             <SegmentedControl label="Vista" value={mode} onChange={setMode}>
               <SegmentedControlItem
                 value="write"
@@ -120,44 +199,93 @@ function App() {
                 icon={<Eye size={16} aria-hidden />}
               />
             </SegmentedControl>
-          }
-          endContent={
-            <Button
-              variant="primary"
-              label="Copia link"
-              isIconOnly={isNarrow}
-              icon={<Link2 size={16} aria-hidden />}
-              isDisabled={!text}
-              onClick={copy}
-            />
-          }
+          )}
+          endContent={!problem && !locked && (
+            <div className="nav-actions">
+              <Button
+                label={protection ? 'Protetta' : 'Proteggi'}
+                variant={protection ? 'secondary' : 'ghost'}
+                className={protection ? 'is-protected' : undefined}
+                isIconOnly={isNarrow}
+                icon={protection ? <Lock size={16} aria-hidden /> : <LockOpen size={16} aria-hidden />}
+                onClick={() => setIsSettingsOpen(true)}>
+                <TextMorph>{protection ? 'Protetta' : 'Proteggi'}</TextMorph>
+              </Button>
+              <Button
+                variant="primary"
+                label="Copia link"
+                isIconOnly={isNarrow}
+                icon={isCopied ? <Check className="pop" size={16} aria-hidden /> : <Link2 size={16} aria-hidden />}
+                isDisabled={!text || isSaving}
+                onClick={copy}>
+                <TextMorph>{isCopied ? 'Copiato' : 'Copia link'}</TextMorph>
+              </Button>
+              <VisuallyHidden role="status">{isCopied && 'Link copiato'}</VisuallyHidden>
+            </div>
+          )}
         />
       }>
-      {isReady && (
+      {isReady && problem && (
+        <div className="not-found">
+          <EmptyState
+            headingLevel={1}
+            icon={problem !== 'offline' && <span className="not-found-code">404</span>}
+            title={PROBLEMS[problem].title}
+            description={PROBLEMS[problem].description}
+            actions={
+              problem === 'offline' ? (
+                <Button variant="primary" label="Riprova" onClick={() => location.reload()} />
+              ) : (
+                <Button variant="primary" label="Scrivi una nuova nota" onClick={() => (location.hash = '')} />
+              )
+            }
+          />
+        </div>
+      )}
+      {isReady && locked && <Unlock key={link} locked={locked} onUnlock={showUnlocked} />}
+      {isReady && !problem && !locked && (
         <div className="page">
-          {isBroken && (
+          {linkError && (
             <Banner
               status="error"
-              title="Questo link non è valido"
-              description="Forse è stato tagliato. Fattelo rimandare, oppure scrivi una nuova nota."
+              title="Il link non è aggiornato"
+              description={LINK_ERRORS[linkError]}
+              endContent={
+                linkError === 'offline' ? (
+                  <Button label="Riprova" onClick={() => edit({})} />
+                ) : (
+                  linkError === 'expired' && <Button label="Cambia" onClick={() => setIsSettingsOpen(true)} />
+                )
+              }
             />
           )}
+          {protection && mode === 'write' && <p className="hint">{protection}</p>}
           {mode === 'write' ? (
             <TextArea
               label="Nota in Markdown"
               isLabelHidden
               placeholder="Inizia a scrivere"
               value={text}
-              onChange={edit}
+              onChange={value => edit({text: value})}
               hasAutoFocus
               width="100%"
               controlClassName="editor"
             />
           ) : (
-            <Markdown onLinkClick={onLinkClick}>{text || 'La nota è vuota'}</Markdown>
+            <>
+              <Markdown onLinkClick={onLinkClick}>{text || 'La nota è vuota'}</Markdown>
+              {protection && <p className="hint note-footer">{protection}</p>}
+            </>
           )}
         </div>
       )}
+      <Settings
+        isOpen={isSettingsOpen}
+        onOpenChange={setIsSettingsOpen}
+        expires={expires}
+        password={password}
+        onChange={edit}
+      />
     </AppShell>
   );
 }

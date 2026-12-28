@@ -26,10 +26,104 @@
 
 .editor textarea {
   field-sizing: content;
-  min-height: 65dvh;
+  min-height: 75dvh;
   padding: 0;
   outline: 0;
   resize: none;
   font-size: 1.125rem;
   line-height: 1.7;
+}
+
+.hint {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: var(--text-supporting-size);
+}
+
+.note-footer {
+  padding-block-start: var(--spacing-4);
+  border-block-start: 1px solid var(--color-border);
+}
+
+.nav-actions {
+  display: flex;
+  gap: var(--spacing-2);
+}
+
+.nav-actions .is-protected {
+  background-color: var(--color-background-green);
+  color: var(--color-text-green);
+}
+
+.settings {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-6);
+}
+
+.settings-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+/* Di suo il popup parte spostato verso il pulsante: qui cresce sul posto, dal centro. */
+dialog.settings-dialog[open] {
+  transform-origin: center;
+  animation: settings-in 180ms ease-out;
+}
+
+@keyframes settings-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+
+.pop {
+  animation: pop 320ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+@keyframes pop {
+  from {
+    opacity: 0;
+    transform: scale(0.4) rotate(-20deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pop,
+  dialog.settings-dialog[open] {
+    animation: none;
+  }
+}
+
+.not-found {
+  display: grid;
+  place-items: center;
+  min-height: 75dvh;
+}
+
+.not-found-code {
+  color: var(--color-text-primary);
+  font-size: clamp(6rem, 25vw, 11rem);
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.05em;
+}
+
+.unlock {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: var(--spacing-4);
+  width: 100%;
+  max-width: 20rem;
+  min-height: 75dvh;
+  margin-inline: auto;
+}
+
+.unlock-title {
+  color: var(--color-text-primary);
+  font-size: var(--text-heading-2-size);
+  font-weight: 600;
 }
