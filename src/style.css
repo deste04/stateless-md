@@ -1,0 +1,35 @@
+@import '@astryxdesign/theme-neutral/fonts.css';
+@import '@astryxdesign/core/reset.css';
+@import '@astryxdesign/core/astryx.css';
+@import '@astryxdesign/theme-neutral/theme.css';
+
+.page {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-4);
+  width: 100%;
+  max-width: 44rem;
+  margin-inline: auto;
+  padding-block: clamp(0.5rem, 5vh, 3rem);
+}
+
+/* Un foglio, non un campo di un modulo. Il focus lo mostra il cursore. */
+.editor,
+.editor:is(:hover, :focus-within) {
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  box-shadow: none;
+}
+
+.editor textarea {
+  field-sizing: content;
+  min-height: 65dvh;
+  padding: 0;
+  outline: 0;
+  resize: none;
+  font-size: 1.125rem;
+  line-height: 1.7;
+}
