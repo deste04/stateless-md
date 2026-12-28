@@ -86,7 +86,7 @@ function App() {
   const saveTimer = useRef();
   const copiedTimer = useRef();
   const toast = useToast();
-  const isNarrow = useMediaQuery('(max-width: 480px)');
+  const isNarrow = useMediaQuery('(max-width: 720px)');
 
   useEffect(() => {
     async function open() {

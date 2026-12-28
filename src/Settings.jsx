@@ -11,7 +11,8 @@ export function Settings({isOpen, onOpenChange, expires, password, onChange}) {
       className="settings-dialog"
       isOpen={isOpen}
       onOpenChange={onOpenChange}
-      width="min(28rem, calc(100vw - 2rem))">
+      width="min(28rem, calc(100vw - 2rem))"
+      maxHeight="calc(100dvh - 1rem)">
       <Layout
         header={<DialogHeader title="Proteggi la nota" onOpenChange={onOpenChange} />}
         content={
