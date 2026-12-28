@@ -3,7 +3,7 @@ import {Button} from '@astryxdesign/core/Button';
 import {TextInput} from '@astryxdesign/core/TextInput';
 import {unlock} from './codec.js';
 
-export function Unlock({locked, onUnlock}) {
+export function Unlock({locked, onUnlock, onExpired}) {
   const [password, setPassword] = useState('');
   const [isWrong, setIsWrong] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
@@ -14,7 +14,8 @@ export function Unlock({locked, onUnlock}) {
     setIsLoading(true);
     try {
       onUnlock(await unlock(locked, password), password);
-    } catch {
+    } catch (error) {
+      if (error.reason === 'expired') return onExpired();
       setIsWrong(true);
       setIsLoading(false);
     }
@@ -39,7 +40,7 @@ export function Unlock({locked, onUnlock}) {
           setPassword(value);
           setIsWrong(false);
         }}
-        status={isWrong ? {type: 'error', message: 'Password sbagliata'} : undefined}
+        status={isWrong ? {type: 'error', message: 'Password sbagliata, oppure il link è stato modificato'} : undefined}
       />
       <Button type="submit" variant="primary" label="Apri la nota" isLoading={isLoading} isDisabled={!password} />
     </form>

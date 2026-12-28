@@ -19,7 +19,6 @@ import {TopNav, TopNavHeading} from '@astryxdesign/core/TopNav';
 import {VisuallyHidden} from '@astryxdesign/core/VisuallyHidden';
 import {neutralTheme} from '@astryxdesign/theme-neutral/built';
 import {decode, encode} from './codec.js';
-import {callServer} from './server.js';
 import {Settings} from './Settings.jsx';
 import {Unlock} from './Unlock.jsx';
 import './style.css';
@@ -36,10 +35,6 @@ const PROBLEMS = {
   expired: {
     title: 'Questa nota è scaduta',
     description: "Chiedi un nuovo link a chi te l'ha mandata.",
-  },
-  offline: {
-    title: 'Non riesco ad aprire la nota',
-    description: 'Il link è a posto, ma il server non risponde. Controlla la connessione e riprova.',
   },
 };
 
@@ -66,7 +61,7 @@ const formatExpiry = expires =>
 const LINK_ERRORS = {
   expired: 'La scadenza è già passata, scegline una nuova.',
   large: 'La nota è troppo lunga per stare in un link.',
-  offline: 'Il server non risponde. Le ultime modifiche non sono nel link.',
+  failed: 'Le ultime modifiche non sono nel link.',
 };
 
 function App() {
@@ -76,7 +71,7 @@ function App() {
   const [expires, setExpires] = useState();
   const [password, setPassword] = useState('');
   const [locked, setLocked] = useState(null); // nota che aspetta la password
-  const [problem, setProblem] = useState(null); // 'broken' | 'expired' | 'offline'
+  const [problem, setProblem] = useState(null); // 'broken' | 'expired'
   const [linkError, setLinkError] = useState(null); // una chiave di LINK_ERRORS
   const [isSaving, setIsSaving] = useState(false); // il link è ancora quello vecchio
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
@@ -95,7 +90,7 @@ function App() {
       let note = {text: ''};
       let failure = null;
       try {
-        note = await decode(location.hash.slice(1), callServer);
+        note = await decode(location.hash.slice(1));
       } catch (error) {
         failure = error.reason ?? 'broken';
       }
@@ -120,6 +115,7 @@ function App() {
   function edit(change) {
     const current = ++version.current;
     const note = {text, expires, password, ...change};
+    if (!note.password) note.expires = undefined; // senza password la scadenza si potrebbe cambiare dal link
     setText(note.text);
     setExpires(note.expires);
     setPassword(note.password);
@@ -129,13 +125,13 @@ function App() {
     clearTimeout(saveTimer.current);
     saveTimer.current = setTimeout(async () => {
       try {
-        const next = linkFor(await encode(note.text, callServer, note));
+        const next = linkFor(await encode(note.text, note));
         if (current !== version.current) return;
         setLink(next);
         setIsSaving(false);
         history.replaceState(null, '', next);
       } catch (error) {
-        if (current === version.current) setLinkError(error.reason in LINK_ERRORS ? error.reason : 'offline');
+        if (current === version.current) setLinkError(error.reason ?? 'failed');
       }
     }, SAVE_DELAY);
   }
@@ -147,10 +143,12 @@ function App() {
     setMode('preview');
   }
 
-  const protection = [expires && `Scade il ${formatExpiry(expires)}`, password && 'protetta da password']
-    .filter(Boolean)
-    .join(', ')
-    .replace(/^p/, 'P');
+  function showExpired() {
+    setLocked(null);
+    setProblem('expired');
+  }
+
+  const protection = password && `Protetta da password${expires ? `, scade il ${formatExpiry(expires)}` : ''}`;
 
   async function copy() {
     try {
@@ -229,20 +227,14 @@ function App() {
         <div className="not-found">
           <EmptyState
             headingLevel={1}
-            icon={problem !== 'offline' && <span className="not-found-code">404</span>}
+            icon={<span className="not-found-code">404</span>}
             title={PROBLEMS[problem].title}
             description={PROBLEMS[problem].description}
-            actions={
-              problem === 'offline' ? (
-                <Button variant="primary" label="Riprova" onClick={() => location.reload()} />
-              ) : (
-                <Button variant="primary" label="Scrivi una nuova nota" onClick={() => (location.hash = '')} />
-              )
-            }
+            actions={<Button variant="primary" label="Scrivi una nuova nota" onClick={() => (location.hash = '')} />}
           />
         </div>
       )}
-      {isReady && locked && <Unlock key={link} locked={locked} onUnlock={showUnlocked} />}
+      {isReady && locked && <Unlock key={link} locked={locked} onUnlock={showUnlocked} onExpired={showExpired} />}
       {isReady && !problem && !locked && (
         <div className="page">
           {linkError && (
@@ -251,7 +243,7 @@ function App() {
               title="Il link non è aggiornato"
               description={LINK_ERRORS[linkError]}
               endContent={
-                linkError === 'offline' ? (
+                linkError === 'failed' ? (
                   <Button label="Riprova" onClick={() => edit({})} />
                 ) : (
                   linkError === 'expired' && <Button label="Cambia" onClick={() => setIsSettingsOpen(true)} />
