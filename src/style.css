@@ -127,3 +127,17 @@ dialog.settings-dialog[open] {
   font-size: var(--text-heading-2-size);
   font-weight: 600;
 }
+
+/* Con il dito servono zone più grandi: 44px è il minimo consigliato. */
+@media (pointer: coarse) {
+  :root,
+  [data-astryx-theme] {
+    --size-element-md: 2.75rem;
+  }
+}
+
+@media (max-width: 480px) {
+  .settings-actions > * {
+    flex: 1;
+  }
+}
