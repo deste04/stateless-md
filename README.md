@@ -34,6 +34,8 @@ Mentre scrivi, il browser comprime la nota e la manda ad `api/note.js`, che la c
 
 **Password.** Facoltativa. Il browser cifra la nota con la password (PBKDF2 e AES-GCM) prima di mandarla al server, che quindi non può leggerla. Il link ha una `p` al posto della `n`.
 
+I dettagli sono in [docs/crittografia.md](docs/crittografia.md).
+
 ## Limiti
 
 - **Senza password basta il link.** Chi ce l'ha legge la nota finché non scade, e il link resta nella cronologia del browser.
